@@ -2,7 +2,11 @@ const TABLE_NAME = 'college_timetables';
 
 export function detectSupabaseConfig(env = process.env) {
   const rawUrl = (env.SUPABASE_URL || '').trim();
-  const serviceRoleKey = (env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const serviceRoleKey = (
+    env.SUPABASE_SECRET_KEY ||
+    env.SUPABASE_SERVICE_ROLE_KEY ||
+    ''
+  ).trim();
 
   if (!rawUrl || !serviceRoleKey) {
     return { configured: false };
@@ -15,10 +19,17 @@ export function detectSupabaseConfig(env = process.env) {
   };
 }
 
+function isLegacyJwtKey(key) {
+  return typeof key === 'string' && key.startsWith('eyJ') && key.split('.').length === 3;
+}
+
 function buildHeaders(serviceRoleKey, extra = {}) {
   return {
     apikey: serviceRoleKey,
-    Authorization: `Bearer ${serviceRoleKey}`,
+    // New Supabase sb_secret_* keys are non-JWTs and fail if sent in Authorization: Bearer
+    ...(isLegacyJwtKey(serviceRoleKey)
+      ? { Authorization: `Bearer ${serviceRoleKey}` }
+      : {}),
     ...extra,
   };
 }

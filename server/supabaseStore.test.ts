@@ -22,6 +22,40 @@ describe('supabaseStore helpers', () => {
       url: 'https://demo.supabase.co',
       serviceRoleKey: 'srv-key-123',
     });
+
+    expect(
+      detectSupabaseConfig({
+        SUPABASE_URL: 'https://demo.supabase.co',
+        SUPABASE_SECRET_KEY: 'sb_secret_abc123',
+      })
+    ).toEqual({
+      configured: true,
+      url: 'https://demo.supabase.co',
+      serviceRoleKey: 'sb_secret_abc123',
+    });
+  });
+
+  it('sends only apikey header for new sb_secret_ keys and adds Authorization Bearer for legacy JWT keys', async () => {
+    const secretFetch = vi.fn().mockResolvedValueOnce(new Response('[]', { status: 200 }));
+    await loadUserTimetableState(
+      { configured: true, url: 'https://demo.supabase.co', serviceRoleKey: 'sb_secret_xyz' },
+      'user@college.edu',
+      secretFetch
+    );
+    const secretHeaders = secretFetch.mock.calls[0][1].headers;
+    expect(secretHeaders.apikey).toBe('sb_secret_xyz');
+    expect(secretHeaders.Authorization).toBeUndefined();
+
+    const jwtKey = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig';
+    const jwtFetch = vi.fn().mockResolvedValueOnce(new Response('[]', { status: 200 }));
+    await loadUserTimetableState(
+      { configured: true, url: 'https://demo.supabase.co', serviceRoleKey: jwtKey },
+      'user@college.edu',
+      jwtFetch
+    );
+    const jwtHeaders = jwtFetch.mock.calls[0][1].headers;
+    expect(jwtHeaders.apikey).toBe(jwtKey);
+    expect(jwtHeaders.Authorization).toBe(`Bearer ${jwtKey}`);
   });
 
   it('loads user timetable state (found, not found, and missing table error)', async () => {
