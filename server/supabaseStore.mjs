@@ -63,7 +63,14 @@ function assertValidSupabaseConfig(config) {
   }
 }
 
-async function parseSupabaseError(res, fallbackMessage) {
+function classifyKeyType(key) {
+  if (typeof key !== 'string') return 'other';
+  if (key.startsWith('sb_secret_')) return 'sb_secret';
+  if (isLegacyJwtKey(key)) return 'jwt';
+  return 'other';
+}
+
+async function parseSupabaseError(res, fallbackMessage, keyHint = 'other') {
   let rawText = '';
   try {
     rawText = await res.text();
@@ -75,19 +82,21 @@ async function parseSupabaseError(res, fallbackMessage) {
       const parsed = JSON.parse(rawText);
       const code = parsed?.code || '';
       const message = parsed?.message || parsed?.error || '';
+      const hint = parsed?.hint ? ` (${parsed.hint})` : '';
       if (code === '42P01' || code === 'PGRST205') {
         return 'Supabase table "college_timetables" is missing. Run supabase/schema.sql in Supabase SQL Editor.';
       }
       if (res.status === 401 || res.status === 403) {
-        return 'Invalid SUPABASE_SERVICE_ROLE_KEY. Check Project Settings → API in Supabase.';
+        const detail = message ? `: ${message}${hint}` : '';
+        return `Invalid SUPABASE_SERVICE_ROLE_KEY (HTTP ${res.status}, keyType=${keyHint})${detail}. Check Project Settings → API Keys in Supabase.`;
       }
-      if (message) return message;
+      if (message) return `${message}${hint}`;
     }
   } catch {
     // Fall back below
   }
   if (res.status === 401 || res.status === 403) {
-    return 'Invalid SUPABASE_SERVICE_ROLE_KEY. Check Project Settings → API in Supabase.';
+    return `Invalid SUPABASE_SERVICE_ROLE_KEY (HTTP ${res.status}, keyType=${keyHint}). Check Project Settings → API Keys in Supabase.`;
   }
   return rawText ? `${fallbackMessage}: ${rawText}` : `${fallbackMessage} (HTTP ${res.status})`;
 }
@@ -111,7 +120,13 @@ export async function loadUserTimetableState(config, userEmail, fetchImpl = fetc
   });
 
   if (!res.ok) {
-    throw new Error(await parseSupabaseError(res, 'Failed to load cloud timetable state'));
+    throw new Error(
+      await parseSupabaseError(
+        res,
+        'Failed to load cloud timetable state',
+        classifyKeyType(config.serviceRoleKey)
+      )
+    );
   }
 
   const rows = await res.json();
@@ -163,7 +178,13 @@ export async function saveUserTimetableState(
   });
 
   if (!res.ok) {
-    throw new Error(await parseSupabaseError(res, 'Failed to save cloud timetable state'));
+    throw new Error(
+      await parseSupabaseError(
+        res,
+        'Failed to save cloud timetable state',
+        classifyKeyType(config.serviceRoleKey)
+      )
+    );
   }
 
   let updatedAt = nowIso;
