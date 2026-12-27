@@ -135,6 +135,9 @@ export async function sendMessageWithProvider(providerConfig, message, meta = {}
   const text = message?.text || '';
   const senderName = meta.senderName || providerConfig.fromName || 'TimeTableGenerater';
   const replyTo = typeof meta.replyTo === 'string' ? meta.replyTo.trim() : '';
+  const attachment = meta.attachment && meta.attachment.filename && meta.attachment.base64
+    ? meta.attachment
+    : null;
 
   if (!to) {
     throw new Error('Missing recipient email address.');
@@ -151,6 +154,16 @@ export async function sendMessageWithProvider(providerConfig, message, meta = {}
       htmlContent: html,
       textContent: text,
       ...(replyTo ? { replyTo: { email: replyTo } } : {}),
+      ...(attachment
+        ? {
+            attachment: [
+              {
+                name: attachment.filename,
+                content: attachment.base64,
+              },
+            ],
+          }
+        : {}),
     };
 
     const res = await fetchImpl('https://api.brevo.com/v3/smtp/email', {
@@ -184,6 +197,16 @@ export async function sendMessageWithProvider(providerConfig, message, meta = {}
       html,
       text,
       ...(replyTo ? { reply_to: replyTo } : {}),
+      ...(attachment
+        ? {
+            attachments: [
+              {
+                filename: attachment.filename,
+                content: attachment.base64,
+              },
+            ],
+          }
+        : {}),
     };
 
     const res = await fetchImpl('https://api.resend.com/emails', {
@@ -219,6 +242,17 @@ export async function sendMessageWithProvider(providerConfig, message, meta = {}
       html,
       text,
       ...(replyTo ? { replyTo } : {}),
+      ...(attachment && attachment.buffer
+        ? {
+            attachments: [
+              {
+                filename: attachment.filename,
+                content: attachment.buffer,
+                contentType: 'application/pdf',
+              },
+            ],
+          }
+        : {}),
     });
     return { provider: 'smtp' };
   }

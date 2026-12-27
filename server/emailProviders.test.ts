@@ -91,11 +91,17 @@ describe('emailProviders helpers', () => {
       text: 'Hello',
     };
 
+    const pdfAttachment = {
+      filename: 'IT01-Timetable.pdf',
+      base64: 'JVBERi0xLjQK',
+      buffer: Buffer.from('%PDF-1.4\n'),
+    };
+
     const brevoFetch = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 201 }));
     await sendMessageWithProvider(
       { provider: 'brevo', apiKey: 'b-key', fromEmail: 'noreply@cg.in', fromName: 'CG' },
       msg,
-      { senderName: 'VEC via TimeTableGenerater', replyTo: 'admin@gmail.com' },
+      { senderName: 'VEC via TimeTableGenerater', replyTo: 'admin@gmail.com', attachment: pdfAttachment },
       { fetchImpl: brevoFetch }
     );
     expect(brevoFetch).toHaveBeenCalledTimes(1);
@@ -103,12 +109,15 @@ describe('emailProviders helpers', () => {
     const brevoBody = JSON.parse(brevoFetch.mock.calls[0][1].body);
     expect(brevoBody.replyTo).toEqual({ email: 'admin@gmail.com' });
     expect(brevoBody.sender.name).toBe('VEC via TimeTableGenerater');
+    expect(brevoBody.attachment).toEqual([
+      { name: 'IT01-Timetable.pdf', content: 'JVBERi0xLjQK' },
+    ]);
 
     const resendFetch = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 200 }));
     await sendMessageWithProvider(
       { provider: 'resend', apiKey: 'r-key', fromEmail: 'noreply@cg.in', fromName: 'CG' },
       msg,
-      { senderName: 'VEC via TimeTableGenerater', replyTo: 'admin@gmail.com' },
+      { senderName: 'VEC via TimeTableGenerater', replyTo: 'admin@gmail.com', attachment: pdfAttachment },
       { fetchImpl: resendFetch }
     );
     expect(resendFetch).toHaveBeenCalledTimes(1);
@@ -116,5 +125,8 @@ describe('emailProviders helpers', () => {
     const resendBody = JSON.parse(resendFetch.mock.calls[0][1].body);
     expect(resendBody.reply_to).toBe('admin@gmail.com');
     expect(resendBody.from).toBe('VEC via TimeTableGenerater <noreply@cg.in>');
+    expect(resendBody.attachments).toEqual([
+      { filename: 'IT01-Timetable.pdf', content: 'JVBERi0xLjQK' },
+    ]);
   });
 });

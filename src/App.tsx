@@ -470,12 +470,7 @@ export function App() {
                 onDeleteBlock={handleDeleteBlock}
                 onNavigate={setActiveTab}
                 googleAuth={googleAuth}
-                googleClientId={googleClientId}
-                onGoogleClientIdChange={handleGoogleClientIdChange}
-                onGoogleSignIn={handleGoogleSignIn}
                 onGoogleSignOut={handleGoogleSignOut}
-                googleSigningIn={googleSigningIn}
-                googleAuthError={googleAuthError}
               />
             )}
 

@@ -1,6 +1,49 @@
 import { OWN_CLASSROOM_ID } from '../engine/solver';
 import { AppState, DayOfWeek, Faculty, TimetableEntry } from '../types/timetable';
 
+export type FacultyPdfColumn =
+  | { kind: 'period'; label: string; startTime: string; endTime: string }
+  | { kind: 'break'; label: string };
+
+export type FacultyPdfCell =
+  | { kind: 'break'; label: string }
+  | { kind: 'empty' }
+  | { kind: 'skip' }
+  | {
+      kind: 'class';
+      colSpan: number;
+      subjectName: string;
+      subjectCode: string;
+      spanBadge?: string;
+      sectionLabel: string;
+      roomLabel: string;
+    }
+  | {
+      kind: 'multi';
+      items: Array<{
+        subjectName: string;
+        subjectCode: string;
+        sectionLabel: string;
+        roomLabel: string;
+      }>;
+    };
+
+export interface FacultyPdfRow {
+  day: string;
+  cells: FacultyPdfCell[];
+}
+
+export interface FacultyTimetablePdfData {
+  filename: string;
+  collegeTitle: string;
+  facultyName: string;
+  facultyCode: string;
+  department: string;
+  totalPeriods: number;
+  columns: FacultyPdfColumn[];
+  rows: FacultyPdfRow[];
+}
+
 export interface FacultyEmailMessage {
   to: string;
   facultyId: string;
@@ -9,6 +52,7 @@ export interface FacultyEmailMessage {
   subject: string;
   html: string;
   text: string;
+  pdfData?: FacultyTimetablePdfData;
 }
 
 function escapeHtml(value: string): string {
@@ -18,6 +62,11 @@ function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function buildPdfFilename(facultyCode: string): string {
+  const safe = facultyCode.trim().replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return `${safe || 'Faculty'}-Timetable.pdf`;
 }
 
 function buildColumns(state: AppState): Array<
@@ -95,8 +144,24 @@ export function buildFacultyEmailPayload(
   const collegeName = state.settings.collegeName.trim() || 'College Timetable';
   const collegeCode = state.settings.collegeCode.trim();
   const collegeTitle = collegeCode ? `${collegeName} (${collegeCode})` : collegeName;
+  const pdfFilename = buildPdfFilename(faculty.code);
 
   const columns = buildColumns(state);
+
+  const pdfColumns: FacultyPdfColumn[] = columns.map((col) => {
+    if (col.kind === 'break') {
+      return { kind: 'break', label: col.label };
+    }
+    const period = state.settings.periods[col.periodIndex];
+    return {
+      kind: 'period',
+      label: period.label,
+      startTime: period.startTime,
+      endTime: period.endTime,
+    };
+  });
+
+  const pdfRows: FacultyPdfRow[] = [];
 
   const headerCellsHtml = columns
     .map((col) => {
@@ -117,9 +182,12 @@ export function buildFacultyEmailPayload(
 
   const bodyRowsHtml = state.settings.days
     .map((day, dayIdx) => {
+      const pdfCells: FacultyPdfCell[] = [];
+
       const cellsHtml = columns
         .map((col) => {
           if (col.kind === 'break') {
+            pdfCells.push({ kind: 'break', label: col.label });
             if (dayIdx > 0) return '';
             return `<td rowspan="${state.settings.days.length}" style="padding:6px 4px;border:1px solid #cbd5e1;background:#f8fafc;color:#64748b;font-size:10px;font-weight:700;text-transform:uppercase;text-align:center;vertical-align:middle;width:28px;">${escapeHtml(
               col.label
@@ -132,13 +200,17 @@ export function buildFacultyEmailPayload(
           );
 
           if (cellEntries.length === 0) {
+            pdfCells.push({ kind: 'empty' });
             return `<td style="padding:8px 6px;border:1px solid #cbd5e1;text-align:center;color:#94a3b8;font-size:12px;">—</td>`;
           }
 
           if (cellEntries.length === 1) {
             const entry = cellEntries[0];
             const mergeInfo = getMergeInfo(state, entries, day, entry);
-            if (mergeInfo.skipRender) return '';
+            if (mergeInfo.skipRender) {
+              pdfCells.push({ kind: 'skip' });
+              return '';
+            }
 
             const sub = subjectMap.get(entry.subjectId);
             const sec = sectionMap.get(entry.sectionId);
@@ -146,10 +218,21 @@ export function buildFacultyEmailPayload(
               entry.roomId === OWN_CLASSROOM_ID
                 ? 'Own Class'
                 : roomMap.get(entry.roomId)?.name ?? entry.roomId;
-            const spanBadge =
+            const spanLabel =
               entry.span > 1
-                ? ` • ${entry.span}h ${sub?.type === 'integrated' ? 'Integrated' : 'Practical'}`
-                : '';
+                ? `${entry.span}h ${sub?.type === 'integrated' ? 'Integrated' : 'Practical'}`
+                : undefined;
+            const spanBadge = spanLabel ? ` • ${spanLabel}` : '';
+
+            pdfCells.push({
+              kind: 'class',
+              colSpan: mergeInfo.mergeCount,
+              subjectName: sub?.name ?? sub?.shortName ?? entry.subjectId,
+              subjectCode: sub?.code ?? '',
+              spanBadge: spanLabel,
+              sectionLabel: sec?.label ?? entry.sectionId,
+              roomLabel,
+            });
 
             return `<td colspan="${mergeInfo.mergeCount}" style="padding:8px 7px;border:1px solid #c7d2fe;background:#eef2ff;vertical-align:top;">
               <div style="font-size:11px;font-weight:700;color:#1e1b4b;line-height:1.25;">${escapeHtml(
@@ -166,6 +249,24 @@ export function buildFacultyEmailPayload(
               )}</div>
             </td>`;
           }
+
+          pdfCells.push({
+            kind: 'multi',
+            items: cellEntries.map((entry) => {
+              const sub = subjectMap.get(entry.subjectId);
+              const sec = sectionMap.get(entry.sectionId);
+              const roomLabel =
+                entry.roomId === OWN_CLASSROOM_ID
+                  ? 'Own Class'
+                  : roomMap.get(entry.roomId)?.name ?? entry.roomId;
+              return {
+                subjectName: sub?.name ?? entry.subjectId,
+                subjectCode: sub?.code ?? '',
+                sectionLabel: sec?.label ?? entry.sectionId,
+                roomLabel,
+              };
+            }),
+          });
 
           const multiHtml = cellEntries
             .map((entry) => {
@@ -189,6 +290,8 @@ export function buildFacultyEmailPayload(
           return `<td style="padding:6px;border:1px solid #f87171;background:#fef2f2;vertical-align:top;">${multiHtml}</td>`;
         })
         .join('');
+
+      pdfRows.push({ day, cells: pdfCells });
 
       return `<tr>
         <th style="padding:8px 8px;border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;font-size:11px;font-weight:700;text-transform:uppercase;text-align:left;white-space:nowrap;">${escapeHtml(
@@ -214,6 +317,9 @@ export function buildFacultyEmailPayload(
           )})</div>
           <div><strong>Department:</strong> ${escapeHtml(faculty.department)}</div>
           <div><strong>Total Weekly Periods:</strong> ${totalPeriods}</div>
+          <div style="margin-top:6px;color:#4338ca;font-size:12px;"><strong>Attached PDF:</strong> ${escapeHtml(
+            pdfFilename
+          )} (printable Landscape A4 copy)</div>
         </div>
         <div style="overflow-x:auto;">
           <table style="width:100%;border-collapse:collapse;text-align:left;">
@@ -241,6 +347,7 @@ export function buildFacultyEmailPayload(
     `Faculty Timetable: ${faculty.name} (${faculty.code})`,
     `Department: ${faculty.department}`,
     `Total Weekly Periods: ${totalPeriods}`,
+    `Attached PDF: ${pdfFilename}`,
     '',
   ];
 
@@ -278,5 +385,15 @@ export function buildFacultyEmailPayload(
     subject: `${collegeName} — Faculty Timetable (${faculty.code} - ${faculty.name})`,
     html,
     text: textLines.join('\n').trim(),
+    pdfData: {
+      filename: pdfFilename,
+      collegeTitle,
+      facultyName: faculty.name,
+      facultyCode: faculty.code,
+      department: faculty.department,
+      totalPeriods,
+      columns: pdfColumns,
+      rows: pdfRows,
+    },
   };
 }

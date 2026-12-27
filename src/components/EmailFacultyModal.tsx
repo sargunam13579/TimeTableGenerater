@@ -2,16 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Cloud,
   Eye,
   EyeOff,
+  FileText,
   Loader2,
   Mail,
   Send,
-  Server,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import { AppState } from '../types/timetable';
@@ -23,10 +20,8 @@ import {
   isGoogleSessionValid,
   sendViaCloudEmailApi,
 } from '../utils/gmailApi';
-import { GoogleAccountPanel, GoogleLogoIcon } from './GoogleAuthModal';
 
 type EmailScope = 'all' | 'department' | 'single';
-type AuthMethod = 'google' | 'smtp';
 
 interface SendResultItem {
   to: string;
@@ -41,12 +36,7 @@ interface EmailFacultyModalProps {
   state: AppState;
   initialFacultyId?: string;
   googleAuth: GoogleAuthSession | null;
-  googleClientId: string;
-  onGoogleClientIdChange: (value: string) => void;
-  onGoogleSignIn: (prompt?: '' | 'consent' | 'select_account') => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
-  googleSigningIn: boolean;
-  googleAuthError: string | null;
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -61,35 +51,18 @@ export const EmailFacultyModal: React.FC<EmailFacultyModalProps> = ({
   state,
   initialFacultyId,
   googleAuth,
-  googleClientId,
-  onGoogleClientIdChange,
-  onGoogleSignIn,
   onGoogleSignOut,
-  googleSigningIn,
-  googleAuthError,
 }) => {
-  const [authMethod, setAuthMethod] = useState<AuthMethod>('google');
   const [healthLoading, setHealthLoading] = useState(true);
   const [serverHealth, setServerHealth] = useState<CloudEmailServerHealth>({
     online: false,
     cloudEmailConfigured: false,
     provider: null,
   });
-  const [smtpUser, setSmtpUser] = useState('');
-  const [smtpPass, setSmtpPass] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [smtpHost, setSmtpHost] = useState('');
-  const [smtpPort, setSmtpPort] = useState('');
 
   const [scope, setScope] = useState<EmailScope>('all');
   const [selectedDept, setSelectedDept] = useState('');
   const [selectedFacultyId, setSelectedFacultyId] = useState('');
-
-  const [verifyState, setVerifyState] = useState<{
-    loading: boolean;
-    ok?: boolean;
-    message?: string;
-  }>({ loading: false });
 
   const [sending, setSending] = useState(false);
   const [sendResults, setSendResults] = useState<{
@@ -111,7 +84,6 @@ export const EmailFacultyModal: React.FC<EmailFacultyModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setSendResults(null);
-    setVerifyState({ loading: false });
     setShowPreview(false);
 
     if (initialFacultyId && state.faculty.some((f) => f.id === initialFacultyId)) {
@@ -142,11 +114,11 @@ export const EmailFacultyModal: React.FC<EmailFacultyModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !sending && !googleSigningIn) onClose();
+      if (e.key === 'Escape' && !sending) onClose();
     };
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);
-  }, [isOpen, sending, googleSigningIn, onClose]);
+  }, [isOpen, sending, onClose]);
 
   const recipientAnalysis = useMemo(() => {
     const targetFaculty = state.faculty.filter((f) => {
@@ -189,108 +161,45 @@ export const EmailFacultyModal: React.FC<EmailFacultyModalProps> = ({
   if (!isOpen) return null;
 
   const googleConnected = isGoogleSessionValid(googleAuth);
-  const canSmtpAuth = Boolean(smtpUser.trim() && smtpPass);
   const canSend =
-    recipientAnalysis.messages.length > 0 &&
-    !sending &&
+    googleConnected &&
     serverHealth.online &&
-    (authMethod === 'google'
-      ? googleConnected && serverHealth.cloudEmailConfigured
-      : canSmtpAuth);
-
-  const handleVerifyLogin = async () => {
-    if (!canSmtpAuth) return;
-    setVerifyState({ loading: true });
-    try {
-      const res = await fetch('/api/email/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          smtpUser: smtpUser.trim(),
-          smtpPass,
-          smtpHost: smtpHost.trim() || undefined,
-          smtpPort: smtpPort ? Number(smtpPort) : undefined,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        setVerifyState({ loading: false, ok: true, message: 'SMTP login verified successfully!' });
-      } else {
-        setVerifyState({
-          loading: false,
-          ok: false,
-          message: data.error || 'Verification failed.',
-        });
-      }
-    } catch {
-      setVerifyState({
-        loading: false,
-        ok: false,
-        message: 'Could not reach email server. Start it with: npm run email-server',
-      });
-    }
-  };
+    serverHealth.cloudEmailConfigured &&
+    recipientAnalysis.messages.length > 0 &&
+    !sending;
 
   const handleSendEmails = async () => {
-    if (!canSend) return;
+    if (!canSend || !googleAuth) return;
     setSending(true);
     setSendResults(null);
 
     try {
-      if (authMethod === 'google' && googleAuth) {
-        const result = await sendViaCloudEmailApi(
-          googleAuth.accessToken,
-          state.settings.collegeName,
-          recipientAnalysis.messages
-        );
+      const result = await sendViaCloudEmailApi(
+        googleAuth.accessToken,
+        state.settings.collegeName,
+        recipientAnalysis.messages
+      );
 
-        if (result.authExpired) {
-          await onGoogleSignOut();
-          setSendResults({
-            sent: result.sent,
-            failed: result.failed,
-            error:
-              result.error || 'Google session expired. Please continue with Google again.',
-          });
-        } else {
-          setSendResults({
-            sent: result.sent,
-            failed: result.failed,
-            error: result.error,
-          });
-        }
-        return;
-      }
-
-      const res = await fetch('/api/email/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          smtpUser: smtpUser.trim(),
-          smtpPass,
-          smtpHost: smtpHost.trim() || undefined,
-          smtpPort: smtpPort ? Number(smtpPort) : undefined,
-          messages: recipientAnalysis.messages,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
+      if (result.authExpired) {
+        await onGoogleSignOut();
         setSendResults({
-          sent: Array.isArray(data.sent) ? data.sent : [],
-          failed: Array.isArray(data.failed) ? data.failed : [],
+          sent: result.sent,
+          failed: result.failed,
+          error:
+            result.error || 'Google session expired. Please continue with Google again.',
         });
       } else {
         setSendResults({
-          sent: [],
-          failed: [],
-          error: data.error || 'Failed to send emails.',
+          sent: result.sent,
+          failed: result.failed,
+          error: result.error,
         });
       }
     } catch {
       setSendResults({
         sent: [],
         failed: [],
-        error: 'Could not reach email server. Make sure npm run email-server is running.',
+        error: 'Could not reach email server. Please try again.',
       });
     } finally {
       setSending(false);
@@ -316,13 +225,13 @@ export const EmailFacultyModal: React.FC<EmailFacultyModalProps> = ({
                 Email Faculty Timetables
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Send individual HTML timetables via Google Login or Manual SMTP
+                Send individual PDF timetables directly to faculty email addresses
               </p>
             </div>
           </div>
           <button
             type="button"
-            disabled={sending || googleSigningIn}
+            disabled={sending}
             onClick={onClose}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
@@ -332,261 +241,39 @@ export const EmailFacultyModal: React.FC<EmailFacultyModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          {/* Delivery Method Switcher */}
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-            <button
-              type="button"
-              disabled={sending}
-              onClick={() => {
-                setAuthMethod('google');
-                setSendResults(null);
-              }}
-              className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                authMethod === 'google'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-              }`}
-            >
-              <GoogleLogoIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>Continue with Google</span>
-            </button>
-            <button
-              type="button"
-              disabled={sending}
-              onClick={() => {
-                setAuthMethod('smtp');
-                setSendResults(null);
-              }}
-              className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                authMethod === 'smtp'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-              }`}
-            >
-              <Server className="h-3.5 w-3.5 shrink-0" />
-              <span>Manual SMTP</span>
-            </button>
-          </div>
-
-          {authMethod === 'google' ? (
-            <div className="space-y-3">
-              <GoogleAccountPanel
-                googleAuth={googleAuth}
-                googleClientId={googleClientId}
-                onGoogleClientIdChange={onGoogleClientIdChange}
-                onGoogleSignIn={onGoogleSignIn}
-                onGoogleSignOut={onGoogleSignOut}
-                googleSigningIn={googleSigningIn}
-                googleAuthError={googleAuthError}
-              />
-
-              {/* Cloud Delivery Status Banner */}
-              <div
-                className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-                  healthLoading
-                    ? 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300'
-                    : serverHealth.online && serverHealth.cloudEmailConfigured
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300'
-                }`}
-              >
-                <Cloud className="mt-0.5 h-4 w-4 shrink-0" />
-                {healthLoading ? (
-                  <span>Checking cloud email status...</span>
-                ) : !serverHealth.online ? (
-                  <span>
-                    Email server offline. Start with{' '}
-                    <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] dark:bg-amber-900/60">
-                      npm run email-server
-                    </code>{' '}
-                    and reopen this modal.
-                  </span>
-                ) : serverHealth.cloudEmailConfigured ? (
-                  <span>
-                    Cloud Mail Ready (via <strong>{providerDisplay}</strong>
-                    {googleAuth?.email
-                      ? ` • Replies go to ${googleAuth.email}`
-                      : ' • Replies go to your Google email'}
-                    )
-                  </span>
-                ) : (
-                  <span>
-                    Cloud mail provider not configured yet on server. Add{' '}
-                    <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px] dark:bg-amber-900/60">
-                      BREVO_API_KEY
-                    </code>{' '}
-                    +{' '}
-                    <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px] dark:bg-amber-900/60">
-                      EMAIL_FROM
-                    </code>{' '}
-                    (free 300/day),{' '}
-                    <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px] dark:bg-amber-900/60">
-                      RESEND_API_KEY
-                    </code>
-                    , or{' '}
-                    <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px] dark:bg-amber-900/60">
-                      SMTP_USER
-                    </code>{' '}
-                    +{' '}
-                    <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px] dark:bg-amber-900/60">
-                      SMTP_PASS
-                    </code>{' '}
-                    in <code>.env.local</code> / Render — or use the{' '}
-                    <strong>Manual SMTP</strong> tab.
-                  </span>
-                )}
-              </div>
+          {/* Compact Cloud Delivery Status Bar */}
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+              healthLoading
+                ? 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300'
+                : serverHealth.online && serverHealth.cloudEmailConfigured
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300'
+                : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <Cloud className="h-4 w-4 shrink-0" />
+              {healthLoading ? (
+                <span>Checking email service...</span>
+              ) : !serverHealth.online ? (
+                <span>Email service offline. Please try again in a moment.</span>
+              ) : serverHealth.cloudEmailConfigured ? (
+                <span className="truncate">
+                  Ready (via <strong>{providerDisplay}</strong>)
+                  {googleAuth?.email ? ` • Replies: ${googleAuth.email}` : ''}
+                </span>
+              ) : (
+                <span>Cloud mail service is not configured on the server yet.</span>
+              )}
             </div>
-          ) : (
-            <>
-              {/* Email Server Status */}
-              <div
-                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-                  healthLoading
-                    ? 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300'
-                    : serverHealth.online
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300'
-                }`}
-              >
-                <Server className="h-4 w-4 shrink-0" />
-                {healthLoading && <span>Checking email server status...</span>}
-                {!healthLoading && serverHealth.online && (
-                  <span>Email Server Connected (ready to send)</span>
-                )}
-                {!healthLoading && !serverHealth.online && (
-                  <span>
-                    Email server is offline. Run{' '}
-                    <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] dark:bg-amber-900/60">
-                      npm run email-server
-                    </code>{' '}
-                    in a terminal and reopen this modal.
-                  </span>
-                )}
-              </div>
 
-              {/* Sender SMTP Credentials */}
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Sender Gmail
-                    </label>
-                    <input
-                      type="email"
-                      value={smtpUser}
-                      onChange={(e) => setSmtpUser(e.target.value)}
-                      placeholder="coordinator@gmail.com"
-                      autoComplete="username"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Gmail App Password
-                    </label>
-                    <input
-                      type="password"
-                      value={smtpPass}
-                      onChange={(e) => setSmtpPass(e.target.value)}
-                      placeholder="16-character app password"
-                      autoComplete="current-password"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-
-                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  Use a 16-character <strong>Google App Password</strong> (not your normal Gmail
-                  password). Generate one at{' '}
-                  <a
-                    href="https://myaccount.google.com/apppasswords"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
-                  >
-                    myaccount.google.com/apppasswords
-                  </a>{' '}
-                  (requires 2-Step Verification). Credentials stay only in memory and are never saved.
-                </p>
-
-                {/* Advanced SMTP toggle */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvanced((v) => !v)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                  >
-                    {showAdvanced ? (
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    )}
-                    Advanced SMTP (Non-Gmail)
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!canSmtpAuth || !serverHealth.online || verifyState.loading}
-                    onClick={handleVerifyLogin}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-40 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    {verifyState.loading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                    )}
-                    Verify Login
-                  </button>
-                </div>
-
-                {showAdvanced && (
-                  <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                        SMTP Host
-                      </label>
-                      <input
-                        value={smtpHost}
-                        onChange={(e) => setSmtpHost(e.target.value)}
-                        placeholder="smtp.gmail.com"
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                        SMTP Port
-                      </label>
-                      <input
-                        type="number"
-                        value={smtpPort}
-                        onChange={(e) => setSmtpPort(e.target.value)}
-                        placeholder="465"
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {verifyState.message && (
-                  <div
-                    className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium ${
-                      verifyState.ok
-                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
-                    }`}
-                  >
-                    {verifyState.ok ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    ) : (
-                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                    )}
-                    <span>{verifyState.message}</span>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
+            {serverHealth.online && serverHealth.cloudEmailConfigured && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
+                <FileText className="h-3 w-3" />
+                PDF Attached
+              </span>
+            )}
+          </div>
 
           {/* Scope Selector */}
           <div className="space-y-3">
@@ -676,7 +363,7 @@ export const EmailFacultyModal: React.FC<EmailFacultyModalProps> = ({
 
             {recipientAnalysis.missingEmail.length > 0 && (
               <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-300">
-                <strong>Missing Gmail/Email:</strong>{' '}
+                <strong>Missing Email:</strong>{' '}
                 {recipientAnalysis.missingEmail
                   .slice(0, 5)
                   .map((f) => `${f.name} (${f.code})`)
@@ -700,15 +387,22 @@ export const EmailFacultyModal: React.FC<EmailFacultyModalProps> = ({
                   ) : (
                     <Eye className="h-3.5 w-3.5" />
                   )}
-                  {showPreview ? 'Hide Email Preview' : 'Preview Email'} ({sampleMessage.facultyCode}
-                  )
+                  {showPreview ? 'Hide Preview' : 'Preview Email'} ({sampleMessage.facultyCode})
                 </button>
 
                 {showPreview && (
                   <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700">
-                    <div className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      <strong>To:</strong> {sampleMessage.to} &nbsp;|&nbsp;{' '}
-                      <strong>Subject:</strong> {sampleMessage.subject}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      <span className="truncate">
+                        <strong>To:</strong> {sampleMessage.to} &nbsp;|&nbsp;{' '}
+                        <strong>Subject:</strong> {sampleMessage.subject}
+                      </span>
+                      {sampleMessage.pdfData && (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
+                          <FileText className="h-3 w-3" />
+                          {sampleMessage.pdfData.filename}
+                        </span>
+                      )}
                     </div>
                     <iframe
                       title="Email timetable preview"
@@ -785,7 +479,7 @@ export const EmailFacultyModal: React.FC<EmailFacultyModalProps> = ({
             {sending ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Sending...
+                Sending PDFs...
               </>
             ) : (
               <>

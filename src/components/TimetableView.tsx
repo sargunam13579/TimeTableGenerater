@@ -175,12 +175,7 @@ interface TimetableViewProps {
   onDeleteBlock: (blockId: string) => void;
   onNavigate: (tab: NavTab) => void;
   googleAuth: GoogleAuthSession | null;
-  googleClientId: string;
-  onGoogleClientIdChange: (value: string) => void;
-  onGoogleSignIn: (prompt?: '' | 'consent' | 'select_account') => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
-  googleSigningIn: boolean;
-  googleAuthError: string | null;
 }
 
 export const TimetableView: React.FC<TimetableViewProps> = ({
@@ -194,12 +189,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   onDeleteBlock,
   onNavigate,
   googleAuth,
-  googleClientId,
-  onGoogleClientIdChange,
-  onGoogleSignIn,
   onGoogleSignOut,
-  googleSigningIn,
-  googleAuthError,
 }) => {
   const [viewMode, setViewMode] = useState<ViewMode>('section');
   const [selectedSectionId, setSelectedSectionId] = useState<string>(
@@ -973,12 +963,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         state={state}
         initialFacultyId={viewMode === 'faculty' ? activeFacultyId : undefined}
         googleAuth={googleAuth}
-        googleClientId={googleClientId}
-        onGoogleClientIdChange={onGoogleClientIdChange}
-        onGoogleSignIn={onGoogleSignIn}
         onGoogleSignOut={onGoogleSignOut}
-        googleSigningIn={googleSigningIn}
-        googleAuthError={googleAuthError}
       />
     </div>
   );

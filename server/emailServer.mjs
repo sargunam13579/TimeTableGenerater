@@ -15,6 +15,7 @@ import {
   loadUserTimetableState,
   saveUserTimetableState,
 } from './supabaseStore.mjs';
+import { generateFacultyTimetablePdf } from './timetablePdf.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -372,10 +373,13 @@ const server = http.createServer(async (req, res) => {
         }
 
         try {
+          const attachment = msg?.pdfData
+            ? await generateFacultyTimetablePdf(msg.pdfData)
+            : null;
           await sendMessageWithProvider(
             providerCfg,
             msg,
-            { senderName, replyTo: verified.email },
+            { senderName, replyTo: verified.email, attachment },
             { transporter }
           );
           sent.push({ to, facultyName, facultyCode });

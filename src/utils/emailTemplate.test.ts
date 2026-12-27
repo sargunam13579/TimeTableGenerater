@@ -144,5 +144,15 @@ describe('buildFacultyEmailPayload', () => {
     expect(payload!.text).toContain('23IT201T');
     expect(payload!.text).toContain('Own Class');
     expect(payload!.text).toContain('IT Lab-1');
+    expect(payload!.text).toContain('IT01-Timetable.pdf');
+
+    // Structured PDF data assertions
+    expect(payload!.pdfData).toBeDefined();
+    expect(payload!.pdfData!.filename).toBe('IT01-Timetable.pdf');
+    expect(payload!.pdfData!.totalPeriods).toBe(3);
+    expect(payload!.pdfData!.columns).toHaveLength(6); // P1, Break, P2, Lunch, P3, P4
+    const monRow = payload!.pdfData!.rows.find((r) => r.day === 'Mon')!;
+    const mergedLabCell = monRow.cells.find((c) => c.kind === 'class' && c.colSpan === 2);
+    expect(mergedLabCell).toBeDefined();
   });
 });
