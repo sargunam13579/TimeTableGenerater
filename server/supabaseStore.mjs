@@ -34,11 +34,32 @@ function buildHeaders(serviceRoleKey, extra = {}) {
   };
 }
 
+function assertValidSupabaseConfig(config) {
+  const url = config?.url || '';
+  if (
+    (!url.startsWith('http://') && !url.startsWith('https://')) ||
+    url.includes('supabase.com/dashboard')
+  ) {
+    throw new Error(
+      'Invalid SUPABASE_URL. Copy the Project URL from Project Settings → Data API (it looks like https://<project-ref>.supabase.co).'
+    );
+  }
+  if (typeof config?.serviceRoleKey === 'string' && config.serviceRoleKey.startsWith('sb_publishable_')) {
+    throw new Error(
+      'You pasted the Publishable key (sb_publishable_...). Replace SUPABASE_SERVICE_ROLE_KEY with the Secret key (sb_secret_...) from Project Settings → API Keys.'
+    );
+  }
+}
+
 async function parseSupabaseError(res, fallbackMessage) {
   let rawText = '';
   try {
     rawText = await res.text();
     if (rawText) {
+      const trimmed = rawText.trim().toLowerCase();
+      if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+        return 'Supabase returned HTML instead of JSON — verify SUPABASE_URL is https://<project-ref>.supabase.co.';
+      }
       const parsed = JSON.parse(rawText);
       const code = parsed?.code || '';
       const message = parsed?.message || parsed?.error || '';
@@ -60,6 +81,7 @@ async function parseSupabaseError(res, fallbackMessage) {
 }
 
 export async function loadUserTimetableState(config, userEmail, fetchImpl = fetch) {
+  assertValidSupabaseConfig(config);
   const email = (userEmail || '').trim().toLowerCase();
   if (!email) {
     throw new Error('Missing user email for cloud load.');
@@ -99,6 +121,7 @@ export async function saveUserTimetableState(
   state,
   fetchImpl = fetch
 ) {
+  assertValidSupabaseConfig(config);
   const email = (userEmail || '').trim().toLowerCase();
   if (!email) {
     throw new Error('Missing user email for cloud save.');

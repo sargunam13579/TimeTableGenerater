@@ -145,4 +145,30 @@ describe('supabaseStore helpers', () => {
       saveUserTimetableState(cfg, 'admin@vec.edu', 'Admin', sampleState, errFetch)
     ).rejects.toThrow(/SUPABASE_SERVICE_ROLE_KEY/);
   });
+
+  it('rejects dashboard URLs and accidentally pasted sb_publishable_ keys with clear guidance', async () => {
+    await expect(
+      loadUserTimetableState(
+        {
+          configured: true,
+          url: 'https://supabase.com/dashboard/project/abc',
+          serviceRoleKey: 'sb_secret_xyz',
+        },
+        'admin@vec.edu'
+      )
+    ).rejects.toThrow(/Invalid SUPABASE_URL/);
+
+    await expect(
+      saveUserTimetableState(
+        {
+          configured: true,
+          url: 'https://demo.supabase.co',
+          serviceRoleKey: 'sb_publishable_abc',
+        },
+        'admin@vec.edu',
+        'Admin',
+        { settings: { collegeName: 'VEC' }, sections: [] }
+      )
+    ).rejects.toThrow(/Publishable key/);
+  });
 });

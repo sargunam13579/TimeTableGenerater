@@ -439,6 +439,23 @@ export function App() {
           </div>
         </header>
 
+        {cloudSyncStatus === 'error' && cloudSyncError && (
+          <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800 sm:px-6 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-200">
+            <div className="min-w-0 flex-1">
+              <strong className="font-semibold">Cloud Sync Error:</strong>{' '}
+              <span className="break-words">{cloudSyncError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCloudSyncTick((t) => t + 1)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200 dark:hover:bg-rose-900"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Retry
+            </button>
+          </div>
+        )}
+
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-7xl">
             {activeTab === 'timetable' && (
