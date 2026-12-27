@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: campusgrid-timetable
+    name: TimeTableGenerater
     runtime: node
     plan: free
     buildCommand: npm install && npm run build
@@ -20,7 +20,7 @@ services:
       - key: SMTP_PASS
         sync: false
       - key: EMAIL_FROM_NAME
-        value: CampusGrid Timetables
+        value: TimeTableGenerater
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY

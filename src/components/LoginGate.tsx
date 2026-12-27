@@ -40,7 +40,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
             <CalendarDays className="h-7 w-7" />
           </div>
           <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            CampusGrid
+            TimeTableGenerater
           </h1>
           <p className="text-xs font-semibold uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
             College Timetable Generator

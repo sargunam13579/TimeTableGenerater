@@ -205,7 +205,7 @@ const server = http.createServer(async (req, res) => {
     const supabaseCfg = detectSupabaseConfig(process.env);
     sendJson(res, 200, {
       ok: true,
-      service: 'campusgrid-server',
+      service: 'timetablegenerater-server',
       cloudEmailConfigured: Boolean(providerCfg.provider),
       provider: providerCfg.provider,
       senderEmail: providerCfg.fromEmail || null,
@@ -524,6 +524,6 @@ server.listen(PORT, HOST, () => {
   const providerCfg = detectEmailProvider(process.env);
   const supabaseCfg = detectSupabaseConfig(process.env);
   console.log(
-    `CampusGrid server listening on http://${HOST}:${PORT} (cloudEmail: ${providerCfg.provider || 'not configured'}, cloudDB: ${supabaseCfg.configured ? 'supabase' : 'not configured'})`
+    `TimeTableGenerater server listening on http://${HOST}:${PORT} (cloudEmail: ${providerCfg.provider || 'not configured'}, cloudDB: ${supabaseCfg.configured ? 'supabase' : 'not configured'})`
   );
 });

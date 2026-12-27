@@ -27,7 +27,7 @@ export function parseEnvContent(content) {
 
 export function detectEmailProvider(env = process.env) {
   const fromEmail = (env.EMAIL_FROM || '').trim();
-  const fromName = (env.EMAIL_FROM_NAME || 'CampusGrid Timetables').trim();
+  const fromName = (env.EMAIL_FROM_NAME || 'TimeTableGenerater').trim();
   const brevoKey = (env.BREVO_API_KEY || '').trim();
   const resendKey = (env.RESEND_API_KEY || '').trim();
   const smtpUser = (env.SMTP_USER || '').trim();
@@ -66,13 +66,13 @@ export function detectEmailProvider(env = process.env) {
   return { provider: null };
 }
 
-export function buildSenderDisplayName(collegeName, fallbackName = 'CampusGrid Timetables') {
+export function buildSenderDisplayName(collegeName, fallbackName = 'TimeTableGenerater') {
   const cleanCollege = typeof collegeName === 'string' ? collegeName.replace(/[\r\n"]+/g, ' ').trim() : '';
   if (cleanCollege) {
-    return `${cleanCollege} via CampusGrid`;
+    return `${cleanCollege} via TimeTableGenerater`;
   }
   const cleanFallback = typeof fallbackName === 'string' ? fallbackName.replace(/[\r\n"]+/g, ' ').trim() : '';
-  return cleanFallback || 'CampusGrid Timetables';
+  return cleanFallback || 'TimeTableGenerater';
 }
 
 export async function verifyGoogleAccessToken(accessToken, fetchImpl = fetch) {
@@ -133,7 +133,7 @@ export async function sendMessageWithProvider(providerConfig, message, meta = {}
   const subject = message?.subject || 'Faculty Timetable';
   const html = message?.html || '';
   const text = message?.text || '';
-  const senderName = meta.senderName || providerConfig.fromName || 'CampusGrid Timetables';
+  const senderName = meta.senderName || providerConfig.fromName || 'TimeTableGenerater';
   const replyTo = typeof meta.replyTo === 'string' ? meta.replyTo.trim() : '';
 
   if (!to) {

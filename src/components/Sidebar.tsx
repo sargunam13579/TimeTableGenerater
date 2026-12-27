@@ -81,7 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <div>
             <div className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
-              CampusGrid
+              TimeTableGenerater
             </div>
             <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Timetable Studio

@@ -12,14 +12,14 @@ describe('emailProviders helpers', () => {
     const parsed = parseEnvContent(`
       # comment line
       VITE_GOOGLE_CLIENT_ID="abc.apps.googleusercontent.com"
-      EMAIL_FROM='noreply@campusgrid.in'
+      EMAIL_FROM='noreply@timetablegenerater.in'
       EMPTY_VAL=
       BREVO_API_KEY=xkeysib-123
     `);
 
     expect(parsed).toEqual({
       VITE_GOOGLE_CLIENT_ID: 'abc.apps.googleusercontent.com',
-      EMAIL_FROM: 'noreply@campusgrid.in',
+      EMAIL_FROM: 'noreply@timetablegenerater.in',
       EMPTY_VAL: '',
       BREVO_API_KEY: 'xkeysib-123',
     });
@@ -57,10 +57,10 @@ describe('emailProviders helpers', () => {
 
   it('builds clean sender display names', () => {
     expect(buildSenderDisplayName('Velammal Engineering College')).toBe(
-      'Velammal Engineering College via CampusGrid'
+      'Velammal Engineering College via TimeTableGenerater'
     );
-    expect(buildSenderDisplayName('', 'CampusGrid Timetables')).toBe(
-      'CampusGrid Timetables'
+    expect(buildSenderDisplayName('', 'TimeTableGenerater')).toBe(
+      'TimeTableGenerater'
     );
   });
 
@@ -95,26 +95,26 @@ describe('emailProviders helpers', () => {
     await sendMessageWithProvider(
       { provider: 'brevo', apiKey: 'b-key', fromEmail: 'noreply@cg.in', fromName: 'CG' },
       msg,
-      { senderName: 'VEC via CampusGrid', replyTo: 'admin@gmail.com' },
+      { senderName: 'VEC via TimeTableGenerater', replyTo: 'admin@gmail.com' },
       { fetchImpl: brevoFetch }
     );
     expect(brevoFetch).toHaveBeenCalledTimes(1);
     expect(brevoFetch.mock.calls[0][0]).toBe('https://api.brevo.com/v3/smtp/email');
     const brevoBody = JSON.parse(brevoFetch.mock.calls[0][1].body);
     expect(brevoBody.replyTo).toEqual({ email: 'admin@gmail.com' });
-    expect(brevoBody.sender.name).toBe('VEC via CampusGrid');
+    expect(brevoBody.sender.name).toBe('VEC via TimeTableGenerater');
 
     const resendFetch = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 200 }));
     await sendMessageWithProvider(
       { provider: 'resend', apiKey: 'r-key', fromEmail: 'noreply@cg.in', fromName: 'CG' },
       msg,
-      { senderName: 'VEC via CampusGrid', replyTo: 'admin@gmail.com' },
+      { senderName: 'VEC via TimeTableGenerater', replyTo: 'admin@gmail.com' },
       { fetchImpl: resendFetch }
     );
     expect(resendFetch).toHaveBeenCalledTimes(1);
     expect(resendFetch.mock.calls[0][0]).toBe('https://api.resend.com/emails');
     const resendBody = JSON.parse(resendFetch.mock.calls[0][1].body);
     expect(resendBody.reply_to).toBe('admin@gmail.com');
-    expect(resendBody.from).toBe('VEC via CampusGrid <noreply@cg.in>');
+    expect(resendBody.from).toBe('VEC via TimeTableGenerater <noreply@cg.in>');
   });
 });
