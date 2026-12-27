@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Cloud, CloudOff, Loader2, Menu, RefreshCw, X } from 'lucide-react';
 import { EMPTY_STATE } from './data/sampleData';
 import { detectClashes, generateTimetable, moveEntryBlock } from './engine/solver';
 import { AppState, DayOfWeek, GenerationResult } from './types/timetable';
@@ -9,6 +9,11 @@ import {
   saveState,
   saveTheme,
 } from './utils/storage';
+import {
+  fetchCloudState,
+  hasMeaningfulState,
+  saveCloudState,
+} from './utils/cloudStorage';
 import { NavTab, Sidebar } from './components/Sidebar';
 import { GoogleAuthModal } from './components/GoogleAuthModal';
 import { LoginGate } from './components/LoginGate';
@@ -33,6 +38,13 @@ import { SettingsManager } from './components/managers/SettingsManager';
 export function App() {
   const [state, setState] = useState<AppState>(EMPTY_STATE);
   const [loadedForEmail, setLoadedForEmail] = useState<string | null>(null);
+  const [cloudHydratedForEmail, setCloudHydratedForEmail] = useState<string | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<
+    'idle' | 'loading' | 'saving' | 'saved' | 'local_only' | 'error'
+  >('idle');
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [cloudSyncTick, setCloudSyncTick] = useState(0);
+  const skipNextCloudSaveRef = useRef(false);
 
   const [activeTab, setActiveTab] = useState<NavTab>('timetable');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
@@ -90,28 +102,140 @@ export function App() {
   const activeEmail = googleConnected && googleAuth ? googleAuth.email.trim().toLowerCase() : null;
 
   useEffect(() => {
-    if (!activeEmail) {
-      if (loadedForEmail !== null) {
+    if (!activeEmail || !googleAuth?.accessToken) {
+      if (loadedForEmail !== null || cloudHydratedForEmail !== null) {
         setState(EMPTY_STATE);
         setLoadedForEmail(null);
+        setCloudHydratedForEmail(null);
+        setCloudSyncStatus('idle');
+        setCloudSyncError(null);
         setLastResult(null);
         setGoogleModalOpen(false);
+        skipNextCloudSaveRef.current = false;
       }
       return;
     }
 
-    if (loadedForEmail !== activeEmail) {
-      setState(loadSavedState(activeEmail));
-      setLoadedForEmail(activeEmail);
-      setLastResult(null);
-    }
-  }, [activeEmail, loadedForEmail]);
+    let cancelled = false;
+    const localData = loadSavedState(activeEmail);
+    skipNextCloudSaveRef.current = true;
+    setState(localData);
+    setLoadedForEmail(activeEmail);
+    setCloudHydratedForEmail(null);
+    setCloudSyncStatus('loading');
+    setCloudSyncError(null);
+    setLastResult(null);
+
+    const token = googleAuth.accessToken;
+    void fetchCloudState(token).then(async (res) => {
+      if (cancelled) return;
+
+      if (res.authExpired) {
+        await handleGoogleSignOut();
+        return;
+      }
+
+      if (res.error) {
+        setCloudSyncStatus('error');
+        setCloudSyncError(res.error);
+        setCloudHydratedForEmail(activeEmail);
+        return;
+      }
+
+      if (!res.configured) {
+        setCloudSyncStatus('local_only');
+        setCloudSyncError(null);
+        setCloudHydratedForEmail(activeEmail);
+        return;
+      }
+
+      if (res.found && res.state) {
+        skipNextCloudSaveRef.current = true;
+        setState(res.state);
+        saveState(res.state, activeEmail);
+        setCloudSyncStatus('saved');
+        setCloudSyncError(null);
+        setCloudHydratedForEmail(activeEmail);
+        return;
+      }
+
+      // First cloud login for this email: auto-migrate any existing local data to Supabase
+      if (hasMeaningfulState(localData)) {
+        setCloudSyncStatus('saving');
+        const uploadRes = await saveCloudState(token, localData);
+        if (cancelled) return;
+        if (uploadRes.authExpired) {
+          await handleGoogleSignOut();
+          return;
+        }
+        if (uploadRes.error) {
+          setCloudSyncStatus('error');
+          setCloudSyncError(uploadRes.error);
+        } else {
+          setCloudSyncStatus(uploadRes.configured ? 'saved' : 'local_only');
+          setCloudSyncError(null);
+        }
+      } else {
+        setCloudSyncStatus('saved');
+        setCloudSyncError(null);
+      }
+
+      setCloudHydratedForEmail(activeEmail);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeEmail, cloudSyncTick]);
 
   useEffect(() => {
     if (activeEmail && loadedForEmail === activeEmail) {
       saveState(state, activeEmail);
     }
   }, [state, activeEmail, loadedForEmail]);
+
+  useEffect(() => {
+    if (!activeEmail || !googleAuth?.accessToken) return;
+    if (cloudHydratedForEmail !== activeEmail) return;
+    if (cloudSyncStatus === 'local_only') return;
+
+    if (skipNextCloudSaveRef.current) {
+      skipNextCloudSaveRef.current = false;
+      return;
+    }
+
+    let cancelled = false;
+    const token = googleAuth.accessToken;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setCloudSyncStatus('saving');
+      setCloudSyncError(null);
+      void saveCloudState(token, state).then(async (res) => {
+        if (cancelled) return;
+        if (res.authExpired) {
+          await handleGoogleSignOut();
+          return;
+        }
+        if (res.error) {
+          setCloudSyncStatus('error');
+          setCloudSyncError(res.error);
+          return;
+        }
+        if (!res.configured) {
+          setCloudSyncStatus('local_only');
+          return;
+        }
+        setCloudSyncStatus('saved');
+      });
+    }, 1200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, activeEmail, cloudHydratedForEmail]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -261,6 +385,47 @@ export function App() {
               <span>•</span>
               <span>{state.rooms.length} Rooms</span>
             </div>
+
+            {(cloudSyncStatus === 'loading' || cloudSyncStatus === 'saving') && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:border-indigo-900/70 dark:bg-indigo-950/40 dark:text-indigo-300">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                <span className="hidden sm:inline">
+                  {cloudSyncStatus === 'loading' ? 'Loading...' : 'Syncing...'}
+                </span>
+              </span>
+            )}
+
+            {cloudSyncStatus === 'saved' && (
+              <span
+                title="Synced to Supabase cloud database"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300"
+              >
+                <Cloud className="h-3 w-3" />
+                <span className="hidden sm:inline">Cloud Saved</span>
+              </span>
+            )}
+
+            {cloudSyncStatus === 'local_only' && (
+              <span
+                title="Supabase is not configured on the server yet; data is saved in this browser only."
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <CloudOff className="h-3 w-3" />
+                <span className="hidden sm:inline">Local Only</span>
+              </span>
+            )}
+
+            {cloudSyncStatus === 'error' && (
+              <button
+                type="button"
+                onClick={() => setCloudSyncTick((t) => t + 1)}
+                title={cloudSyncError || 'Cloud sync failed — click to retry'}
+                className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span className="hidden sm:inline">Sync Error — Retry</span>
+              </button>
+            )}
 
             <button
               type="button"

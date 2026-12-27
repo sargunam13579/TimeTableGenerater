@@ -10,6 +10,30 @@ export function getStorageKey(userEmail?: string): string {
   return clean ? `${STORAGE_KEY}:${clean}` : STORAGE_KEY;
 }
 
+export function normalizeAppState(raw: unknown): AppState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const parsed = raw as AppState & {
+    settings: AppState['settings'] & { breakAfterPeriod?: number | null };
+  };
+  if (!parsed.settings || !Array.isArray(parsed.sections)) {
+    return null;
+  }
+  const legacyBreak = parsed.settings.breakAfterPeriod;
+  const normalizedBreaks = Array.isArray(parsed.settings.breakAfterPeriods)
+    ? parsed.settings.breakAfterPeriods
+    : typeof legacyBreak === 'number'
+    ? [legacyBreak]
+    : [];
+  return {
+    ...parsed,
+    settings: {
+      ...parsed.settings,
+      collegeCode: parsed.settings.collegeCode ?? '',
+      breakAfterPeriods: normalizedBreaks,
+    },
+  };
+}
+
 export function loadSavedState(userEmail?: string): AppState {
   try {
     const scopedKey = getStorageKey(userEmail);
@@ -19,26 +43,7 @@ export function loadSavedState(userEmail?: string): AppState {
       raw = localStorage.getItem(STORAGE_KEY);
     }
     if (!raw) return EMPTY_STATE;
-    const parsed = JSON.parse(raw) as AppState & {
-      settings: AppState['settings'] & { breakAfterPeriod?: number | null };
-    };
-    if (!parsed || !parsed.settings || !Array.isArray(parsed.sections)) {
-      return EMPTY_STATE;
-    }
-    const legacyBreak = parsed.settings.breakAfterPeriod;
-    const normalizedBreaks = Array.isArray(parsed.settings.breakAfterPeriods)
-      ? parsed.settings.breakAfterPeriods
-      : typeof legacyBreak === 'number'
-      ? [legacyBreak]
-      : [];
-    return {
-      ...parsed,
-      settings: {
-        ...parsed.settings,
-        collegeCode: parsed.settings.collegeCode ?? '',
-        breakAfterPeriods: normalizedBreaks,
-      },
-    };
+    return normalizeAppState(JSON.parse(raw)) ?? EMPTY_STATE;
   } catch {
     return EMPTY_STATE;
   }

@@ -1,0 +1,134 @@
+const TABLE_NAME = 'college_timetables';
+
+export function detectSupabaseConfig(env = process.env) {
+  const rawUrl = (env.SUPABASE_URL || '').trim();
+  const serviceRoleKey = (env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+
+  if (!rawUrl || !serviceRoleKey) {
+    return { configured: false };
+  }
+
+  return {
+    configured: true,
+    url: rawUrl.replace(/\/+$/, ''),
+    serviceRoleKey,
+  };
+}
+
+function buildHeaders(serviceRoleKey, extra = {}) {
+  return {
+    apikey: serviceRoleKey,
+    Authorization: `Bearer ${serviceRoleKey}`,
+    ...extra,
+  };
+}
+
+async function parseSupabaseError(res, fallbackMessage) {
+  let rawText = '';
+  try {
+    rawText = await res.text();
+    if (rawText) {
+      const parsed = JSON.parse(rawText);
+      const code = parsed?.code || '';
+      const message = parsed?.message || parsed?.error || '';
+      if (code === '42P01' || code === 'PGRST205') {
+        return 'Supabase table "college_timetables" is missing. Run supabase/schema.sql in Supabase SQL Editor.';
+      }
+      if (res.status === 401 || res.status === 403) {
+        return 'Invalid SUPABASE_SERVICE_ROLE_KEY. Check Project Settings → API in Supabase.';
+      }
+      if (message) return message;
+    }
+  } catch {
+    // Fall back below
+  }
+  if (res.status === 401 || res.status === 403) {
+    return 'Invalid SUPABASE_SERVICE_ROLE_KEY. Check Project Settings → API in Supabase.';
+  }
+  return rawText ? `${fallbackMessage}: ${rawText}` : `${fallbackMessage} (HTTP ${res.status})`;
+}
+
+export async function loadUserTimetableState(config, userEmail, fetchImpl = fetch) {
+  const email = (userEmail || '').trim().toLowerCase();
+  if (!email) {
+    throw new Error('Missing user email for cloud load.');
+  }
+
+  const url = `${config.url}/rest/v1/${TABLE_NAME}?user_email=eq.${encodeURIComponent(
+    email
+  )}&select=state_json,updated_at&limit=1`;
+
+  const res = await fetchImpl(url, {
+    method: 'GET',
+    headers: buildHeaders(config.serviceRoleKey, {
+      Accept: 'application/json',
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(await parseSupabaseError(res, 'Failed to load cloud timetable state'));
+  }
+
+  const rows = await res.json();
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { found: false, state: null, updatedAt: null };
+  }
+
+  return {
+    found: true,
+    state: rows[0].state_json ?? null,
+    updatedAt: rows[0].updated_at ?? null,
+  };
+}
+
+export async function saveUserTimetableState(
+  config,
+  userEmail,
+  userName,
+  state,
+  fetchImpl = fetch
+) {
+  const email = (userEmail || '').trim().toLowerCase();
+  if (!email) {
+    throw new Error('Missing user email for cloud save.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const collegeName =
+    typeof state?.settings?.collegeName === 'string'
+      ? state.settings.collegeName.trim()
+      : '';
+
+  const url = `${config.url}/rest/v1/${TABLE_NAME}?on_conflict=user_email`;
+  const res = await fetchImpl(url, {
+    method: 'POST',
+    headers: buildHeaders(config.serviceRoleKey, {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=representation',
+    }),
+    body: JSON.stringify({
+      user_email: email,
+      user_name: typeof userName === 'string' ? userName.trim() : '',
+      college_name: collegeName,
+      state_json: state,
+      updated_at: nowIso,
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(await parseSupabaseError(res, 'Failed to save cloud timetable state'));
+  }
+
+  let updatedAt = nowIso;
+  try {
+    const rows = await res.json();
+    if (Array.isArray(rows) && rows[0]?.updated_at) {
+      updatedAt = rows[0].updated_at;
+    }
+  } catch {
+    // Keep nowIso fallback
+  }
+
+  return { ok: true, updatedAt };
+}

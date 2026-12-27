@@ -10,6 +10,11 @@ import {
   sendMessageWithProvider,
   verifyGoogleAccessToken,
 } from './emailProviders.mjs';
+import {
+  detectSupabaseConfig,
+  loadUserTimetableState,
+  saveUserTimetableState,
+} from './supabaseStore.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,7 +66,7 @@ function sendJson(res, statusCode, payload) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   });
   res.end(JSON.stringify(payload));
@@ -188,7 +193,7 @@ const server = http.createServer(async (req, res) => {
   if (method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     });
     res.end();
@@ -197,13 +202,116 @@ const server = http.createServer(async (req, res) => {
 
   if (method === 'GET' && url === '/api/email/health') {
     const providerCfg = detectEmailProvider(process.env);
+    const supabaseCfg = detectSupabaseConfig(process.env);
     sendJson(res, 200, {
       ok: true,
       service: 'campusgrid-server',
       cloudEmailConfigured: Boolean(providerCfg.provider),
       provider: providerCfg.provider,
       senderEmail: providerCfg.fromEmail || null,
+      cloudStorageConfigured: supabaseCfg.configured,
     });
+    return;
+  }
+
+  if (method === 'GET' && url === '/api/state') {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const verified = await verifyGoogleAccessToken(token);
+    if (!verified.ok) {
+      sendJson(res, verified.status || 401, {
+        ok: false,
+        authExpired: verified.status === 401,
+        error: verified.error,
+      });
+      return;
+    }
+
+    const supabaseCfg = detectSupabaseConfig(process.env);
+    if (!supabaseCfg.configured) {
+      sendJson(res, 200, {
+        ok: true,
+        configured: false,
+        found: false,
+        state: null,
+      });
+      return;
+    }
+
+    try {
+      const loaded = await loadUserTimetableState(supabaseCfg, verified.email);
+      sendJson(res, 200, {
+        ok: true,
+        configured: true,
+        found: loaded.found,
+        state: loaded.state,
+        updatedAt: loaded.updatedAt,
+      });
+    } catch (err) {
+      sendJson(res, 502, {
+        ok: false,
+        error: normalizeSmtpError(err),
+      });
+    }
+    return;
+  }
+
+  if (method === 'PUT' && url === '/api/state') {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const verified = await verifyGoogleAccessToken(token);
+    if (!verified.ok) {
+      sendJson(res, verified.status || 401, {
+        ok: false,
+        authExpired: verified.status === 401,
+        error: verified.error,
+      });
+      return;
+    }
+
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: normalizeSmtpError(err) });
+      return;
+    }
+
+    const incomingState = body?.state;
+    if (!incomingState || !incomingState.settings || !Array.isArray(incomingState.sections)) {
+      sendJson(res, 400, { ok: false, error: 'Invalid timetable state payload.' });
+      return;
+    }
+
+    const supabaseCfg = detectSupabaseConfig(process.env);
+    if (!supabaseCfg.configured) {
+      sendJson(res, 200, {
+        ok: true,
+        configured: false,
+        saved: false,
+      });
+      return;
+    }
+
+    try {
+      const saved = await saveUserTimetableState(
+        supabaseCfg,
+        verified.email,
+        verified.name,
+        incomingState
+      );
+      sendJson(res, 200, {
+        ok: true,
+        configured: true,
+        saved: true,
+        updatedAt: saved.updatedAt,
+      });
+    } catch (err) {
+      sendJson(res, 502, {
+        ok: false,
+        error: normalizeSmtpError(err),
+      });
+    }
     return;
   }
 
@@ -414,7 +522,8 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   const providerCfg = detectEmailProvider(process.env);
+  const supabaseCfg = detectSupabaseConfig(process.env);
   console.log(
-    `CampusGrid server listening on http://${HOST}:${PORT} (cloudEmail: ${providerCfg.provider || 'not configured'})`
+    `CampusGrid server listening on http://${HOST}:${PORT} (cloudEmail: ${providerCfg.provider || 'not configured'}, cloudDB: ${supabaseCfg.configured ? 'supabase' : 'not configured'})`
   );
 });

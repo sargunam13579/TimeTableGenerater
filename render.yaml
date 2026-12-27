@@ -21,3 +21,7 @@ services:
         sync: false
       - key: EMAIL_FROM_NAME
         value: CampusGrid Timetables
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

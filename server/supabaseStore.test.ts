@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  detectSupabaseConfig,
+  loadUserTimetableState,
+  saveUserTimetableState,
+} from './supabaseStore.mjs';
+
+describe('supabaseStore helpers', () => {
+  it('detects Supabase configuration and trims trailing slashes', () => {
+    expect(detectSupabaseConfig({}).configured).toBe(false);
+    expect(
+      detectSupabaseConfig({ SUPABASE_URL: 'https://demo.supabase.co' }).configured
+    ).toBe(false);
+
+    expect(
+      detectSupabaseConfig({
+        SUPABASE_URL: 'https://demo.supabase.co///',
+        SUPABASE_SERVICE_ROLE_KEY: 'srv-key-123',
+      })
+    ).toEqual({
+      configured: true,
+      url: 'https://demo.supabase.co',
+      serviceRoleKey: 'srv-key-123',
+    });
+  });
+
+  it('loads user timetable state (found, not found, and missing table error)', async () => {
+    const cfg = {
+      configured: true,
+      url: 'https://demo.supabase.co',
+      serviceRoleKey: 'srv-key-123',
+    };
+
+    // 1. Found row
+    const foundFetch = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            state_json: { settings: { collegeName: 'VEC' }, sections: [] },
+            updated_at: '2026-12-27T10:00:00Z',
+          },
+        ]),
+        { status: 200 }
+      )
+    );
+    const found = await loadUserTimetableState(cfg, 'Admin@College.edu', foundFetch);
+    expect(found).toEqual({
+      found: true,
+      state: { settings: { collegeName: 'VEC' }, sections: [] },
+      updatedAt: '2026-12-27T10:00:00Z',
+    });
+    expect(foundFetch.mock.calls[0][0]).toContain(
+      'user_email=eq.admin%40college.edu'
+    );
+
+    // 2. Empty array -> not found
+    const emptyFetch = vi.fn().mockResolvedValueOnce(new Response('[]', { status: 200 }));
+    const empty = await loadUserTimetableState(cfg, 'new@college.edu', emptyFetch);
+    expect(empty).toEqual({ found: false, state: null, updatedAt: null });
+
+    // 3. Missing table (PGRST205)
+    const missingTableFetch = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'PGRST205', message: 'table not found' }), {
+        status: 404,
+      })
+    );
+    await expect(
+      loadUserTimetableState(cfg, 'a@b.com', missingTableFetch)
+    ).rejects.toThrow(/supabase\/schema\.sql/);
+  });
+
+  it('saves user timetable state via PostgREST upsert and handles HTTP errors', async () => {
+    const cfg = {
+      configured: true,
+      url: 'https://demo.supabase.co',
+      serviceRoleKey: 'srv-key-123',
+    };
+    const sampleState = {
+      settings: { collegeName: 'Velammal Engineering College' },
+      sections: [{ id: 'sec-1' }],
+    };
+
+    const okFetch = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify([{ updated_at: '2026-12-27T12:00:00Z' }]), {
+        status: 201,
+      })
+    );
+    const saved = await saveUserTimetableState(
+      cfg,
+      'Admin@VEC.edu',
+      'Admin User',
+      sampleState,
+      okFetch
+    );
+    expect(saved).toEqual({ ok: true, updatedAt: '2026-12-27T12:00:00Z' });
+    expect(okFetch.mock.calls[0][0]).toBe(
+      'https://demo.supabase.co/rest/v1/college_timetables?on_conflict=user_email'
+    );
+    expect(okFetch.mock.calls[0][1].headers.Prefer).toBe(
+      'resolution=merge-duplicates,return=representation'
+    );
+    const sentBody = JSON.parse(okFetch.mock.calls[0][1].body);
+    expect(sentBody.user_email).toBe('admin@vec.edu');
+    expect(sentBody.college_name).toBe('Velammal Engineering College');
+    expect(sentBody.state_json).toEqual(sampleState);
+
+    const errFetch = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 })
+    );
+    await expect(
+      saveUserTimetableState(cfg, 'admin@vec.edu', 'Admin', sampleState, errFetch)
+    ).rejects.toThrow(/SUPABASE_SERVICE_ROLE_KEY/);
+  });
+});
