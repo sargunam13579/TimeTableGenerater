@@ -5,9 +5,19 @@ import { AppState, TimetableEntry } from '../types/timetable';
 const STORAGE_KEY = 'campusgrid_timetable_state_v2';
 const THEME_KEY = 'campusgrid_theme_v1';
 
-export function loadSavedState(): AppState {
+export function getStorageKey(userEmail?: string): string {
+  const clean = userEmail?.trim().toLowerCase();
+  return clean ? `${STORAGE_KEY}:${clean}` : STORAGE_KEY;
+}
+
+export function loadSavedState(userEmail?: string): AppState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const scopedKey = getStorageKey(userEmail);
+    let raw = localStorage.getItem(scopedKey);
+    // Read-only fallback to legacy unscoped key so existing local data is preserved on first login
+    if (!raw && scopedKey !== STORAGE_KEY) {
+      raw = localStorage.getItem(STORAGE_KEY);
+    }
     if (!raw) return EMPTY_STATE;
     const parsed = JSON.parse(raw) as AppState & {
       settings: AppState['settings'] & { breakAfterPeriod?: number | null };
@@ -34,9 +44,9 @@ export function loadSavedState(): AppState {
   }
 }
 
-export function saveState(state: AppState): void {
+export function saveState(state: AppState, userEmail?: string): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(getStorageKey(userEmail), JSON.stringify(state));
   } catch {
     // Ignore storage quota errors gracefully
   }

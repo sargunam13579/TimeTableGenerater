@@ -10,7 +10,8 @@ import {
   saveTheme,
 } from './utils/storage';
 import { NavTab, Sidebar } from './components/Sidebar';
-import { GoogleAuthModal, GoogleLogoIcon } from './components/GoogleAuthModal';
+import { GoogleAuthModal } from './components/GoogleAuthModal';
+import { LoginGate } from './components/LoginGate';
 import {
   GoogleAuthSession,
   isGoogleSessionValid,
@@ -30,7 +31,8 @@ import { AllocationsManager } from './components/managers/AllocationsManager';
 import { SettingsManager } from './components/managers/SettingsManager';
 
 export function App() {
-  const [state, setState] = useState<AppState>(() => loadSavedState());
+  const [state, setState] = useState<AppState>(EMPTY_STATE);
+  const [loadedForEmail, setLoadedForEmail] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>('timetable');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
@@ -85,10 +87,31 @@ export function App() {
   };
 
   const googleConnected = isGoogleSessionValid(googleAuth);
+  const activeEmail = googleConnected && googleAuth ? googleAuth.email.trim().toLowerCase() : null;
 
   useEffect(() => {
-    saveState(state);
-  }, [state]);
+    if (!activeEmail) {
+      if (loadedForEmail !== null) {
+        setState(EMPTY_STATE);
+        setLoadedForEmail(null);
+        setLastResult(null);
+        setGoogleModalOpen(false);
+      }
+      return;
+    }
+
+    if (loadedForEmail !== activeEmail) {
+      setState(loadSavedState(activeEmail));
+      setLoadedForEmail(activeEmail);
+      setLastResult(null);
+    }
+  }, [activeEmail, loadedForEmail]);
+
+  useEffect(() => {
+    if (activeEmail && loadedForEmail === activeEmail) {
+      saveState(state, activeEmail);
+    }
+  }, [state, activeEmail, loadedForEmail]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -169,6 +192,20 @@ export function App() {
     />
   );
 
+  if (!googleConnected || !googleAuth) {
+    return (
+      <LoginGate
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        googleClientId={googleClientId}
+        onGoogleClientIdChange={handleGoogleClientIdChange}
+        onGoogleSignIn={handleGoogleSignIn}
+        googleSigningIn={googleSigningIn}
+        googleAuthError={googleAuthError}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Desktop Sidebar */}
@@ -225,36 +262,15 @@ export function App() {
               <span>{state.rooms.length} Rooms</span>
             </div>
 
-            {googleConnected && googleAuth ? (
-              <button
-                type="button"
-                onClick={() => setGoogleModalOpen(true)}
-                title={`Signed in as ${googleAuth.email}`}
-                className="inline-flex max-w-[220px] items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
-              >
-                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                <span className="truncate">{googleAuth.email}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={googleSigningIn}
-                onClick={() => {
-                  if (isValidGoogleClientId(googleClientId)) {
-                    void handleGoogleSignIn('select_account', true);
-                  } else {
-                    setGoogleModalOpen(true);
-                  }
-                }}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-              >
-                <GoogleLogoIcon className="h-4 w-4 shrink-0" />
-                <span className="hidden sm:inline">
-                  {googleSigningIn ? 'Signing in...' : 'Continue with Google'}
-                </span>
-                <span className="sm:hidden">Google</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setGoogleModalOpen(true)}
+              title={`Signed in as ${googleAuth.email}`}
+              className="inline-flex max-w-[220px] items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
+            >
+              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+              <span className="truncate">{googleAuth.email}</span>
+            </button>
           </div>
         </header>
 
