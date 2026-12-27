@@ -33,6 +33,17 @@ describe('supabaseStore helpers', () => {
       url: 'https://demo.supabase.co',
       serviceRoleKey: 'sb_secret_abc123',
     });
+
+    expect(
+      detectSupabaseConfig({
+        SUPABASE_URL: 'https://demo.supabase.co/rest/v1/',
+        SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_123',
+      })
+    ).toEqual({
+      configured: true,
+      url: 'https://demo.supabase.co',
+      serviceRoleKey: 'sb_secret_123',
+    });
   });
 
   it('sends only apikey header for new sb_secret_ keys and adds Authorization Bearer for legacy JWT keys', async () => {

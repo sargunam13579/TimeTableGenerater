@@ -12,9 +12,21 @@ export function detectSupabaseConfig(env = process.env) {
     return { configured: false };
   }
 
+  let normalizedUrl = rawUrl.replace(/\/+$/, '');
+  if (!rawUrl.includes('supabase.com/dashboard')) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        normalizedUrl = parsed.origin;
+      }
+    } catch {
+      // Leave normalizedUrl as-is so assertValidSupabaseConfig reports a clear error
+    }
+  }
+
   return {
     configured: true,
-    url: rawUrl.replace(/\/+$/, ''),
+    url: normalizedUrl,
     serviceRoleKey,
   };
 }
