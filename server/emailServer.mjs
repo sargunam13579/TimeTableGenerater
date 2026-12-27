@@ -150,11 +150,21 @@ function tryServeStatic(req, res, urlPath) {
 
   let targetFile = candidate;
   if (!fs.existsSync(targetFile) || fs.statSync(targetFile).isDirectory()) {
-    // SPA fallback for client routes
-    if (path.extname(relativePath)) {
+    // Support clean extensionless static pages (e.g. /privacy -> privacy.html, /terms -> terms.html)
+    if (!path.extname(relativePath)) {
+      const htmlCandidate = path.resolve(DIST_DIR, `${relativePath}.html`);
+      if (
+        (htmlCandidate.startsWith(DIST_DIR + path.sep) || htmlCandidate === DIST_DIR) &&
+        fs.existsSync(htmlCandidate) &&
+        !fs.statSync(htmlCandidate).isDirectory()
+      ) {
+        targetFile = htmlCandidate;
+      } else {
+        targetFile = indexHtmlPath;
+      }
+    } else {
       return false;
     }
-    targetFile = indexHtmlPath;
   }
 
   const ext = path.extname(targetFile).toLowerCase();
